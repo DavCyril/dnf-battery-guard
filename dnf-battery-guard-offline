@@ -1,0 +1,16 @@
+#!/bin/sh
+# dnf-battery-guard-offline: ExecStartPre for packagekit-offline-update.service.
+# Runs at the "Restart & Update" boot. On low battery it removes the
+# /system-update trigger and exits non-zero; the unit's FailureAction=reboot
+# then reboots into a normal session. The prepared update stays on disk.
+msg=$(/usr/local/sbin/dnf-battery-guard)
+case $msg in
+    stop=*) msg=${msg#stop=} ;;
+    *) exit 0 ;;
+esac
+echo "dnf-battery-guard: offline update postponed: $msg"
+rm -f /system-update /etc/system-update
+if command -v plymouth >/dev/null 2>&1; then
+    plymouth display-message --text="Update postponed: $msg" 2>/dev/null && sleep 5
+fi
+exit 1

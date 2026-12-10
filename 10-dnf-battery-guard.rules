@@ -1,0 +1,32 @@
+// dnf-battery-guard: deny PackageKit (GNOME Software) package changes on low
+// battery. Sorted before org.freedesktop.packagekit.rules, which would
+// otherwise grant wheel users these actions without a prompt.
+polkit.addRule(function(action, subject) {
+    var guarded = [
+        "org.freedesktop.packagekit.system-update",
+        "org.freedesktop.packagekit.upgrade-system",
+        "org.freedesktop.packagekit.package-install",
+        "org.freedesktop.packagekit.package-install-untrusted",
+        "org.freedesktop.packagekit.package-reinstall",
+        "org.freedesktop.packagekit.package-downgrade",
+        "org.freedesktop.packagekit.package-remove",
+        "org.freedesktop.packagekit.repair-system",
+        "org.freedesktop.packagekit.trigger-offline-update",
+        "org.freedesktop.packagekit.trigger-offline-upgrade"
+    ];
+    if (guarded.indexOf(action.id) < 0)
+        return polkit.Result.NOT_HANDLED;
+    var out;
+    try {
+        out = polkit.spawn(["/usr/local/sbin/dnf-battery-guard"]);
+    } catch (e) {
+        // Fail closed, like raise_error=1 on the dnf side.
+        polkit.log("dnf-battery-guard: check failed, denying " + action.id + ": " + e);
+        return polkit.Result.NO;
+    }
+    if (out.indexOf("stop=") == 0) {
+        polkit.log("dnf-battery-guard: denied " + action.id + ": " + out.substring(5).trim());
+        return polkit.Result.NO;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

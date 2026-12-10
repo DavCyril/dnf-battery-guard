@@ -1,0 +1,42 @@
+#!/bin/sh
+# dnf-battery-guard: refuse a dnf5 transaction when the laptop is on battery
+# and the charge is below MIN_CAPACITY. Called by libdnf5-plugin-actions at
+# pre_transaction (after download, before RPM touches the system).
+#
+# Uses only shell builtins on sysfs: no forks, ~1 ms.
+# Machines with no battery (desktops, VMs) always pass.
+# Bypass once: dnf --disableplugin=actions upgrade
+
+MIN_CAPACITY=50   # percent required when running on battery
+
+on_ac=0 have_bat=0 cap=100 status=Unknown
+for ps in "${PS_DIR:-/sys/class/power_supply}"/*; do
+    [ -r "$ps/type" ] || continue
+    read -r type < "$ps/type"
+    case $type in
+        Mains|USB)
+            [ -r "$ps/online" ] && read -r online < "$ps/online" && [ "$online" = 1 ] && on_ac=1 ;;
+        Battery)
+            # skip peripheral batteries (mice, headsets)
+            if [ -r "$ps/scope" ]; then read -r scope < "$ps/scope"; [ "$scope" = Device ] && continue; fi
+            have_bat=1
+            [ -r "$ps/capacity" ] && read -r c < "$ps/capacity" && [ "$c" -lt "$cap" ] && cap=$c
+            [ -r "$ps/status" ] && read -r status < "$ps/status" ;;
+    esac
+done
+
+[ "$have_bat" = 0 ] && exit 0
+[ "$on_ac" = 1 ] && exit 0
+[ "$status" = Charging ] || [ "$status" = Full ] && exit 0
+[ "$cap" -ge "$MIN_CAPACITY" ] && exit 0
+
+# --color: wrap the message in bold red (used by the dnf actions hook, which
+# prints it to the terminal). polkit and the boot hook call without it, so
+# their logs stay free of escape codes.
+msg="ERR: LOW BATTERY ${cap}% - plug in or charge to ${MIN_CAPACITY}%"
+if [ "$1" = --color ]; then
+    printf 'stop=\033[1;31m%s\033[0m\n' "$msg"
+else
+    printf 'stop=%s\n' "$msg"
+fi
+exit 0

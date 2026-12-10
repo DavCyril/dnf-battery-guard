@@ -1,0 +1,4 @@
+# Abort dnf transactions on low battery. See /usr/local/sbin/dnf-battery-guard
+# host-only: skip --installroot operations (mock, image builds), which do not
+# touch the running system.
+pre_transaction:::enabled=host-only raise_error=1:/usr/local/sbin/dnf-battery-guard --color

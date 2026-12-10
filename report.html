@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dnf-battery-guard: project report</title>
+<style>
+:root {
+  --bg: #f7f6f3; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a66; --line: #e2e0da;
+  --accent: #2f5bd3; --ok: #1f8a4c; --ok-bg: #e5f4eb; --bad: #c2362b; --bad-bg: #fbe7e5;
+  --warn: #a86400; --warn-bg: #fdf1dc; --code-bg: #f0eee9;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151514; --panel: #1e1e1c; --ink: #ecebe7; --muted: #9b9a95; --line: #33332f;
+    --accent: #7c9cff; --ok: #4fc283; --ok-bg: #16301f; --bad: #ff6b5e; --bad-bg: #3a1a17;
+    --warn: #f0a640; --warn-bg: #3a2a12; --code-bg: #262624;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--sans); }
+main { max-width: 980px; margin: 0 auto; padding: 48px 24px 96px; }
+header { border-bottom: 1px solid var(--line); padding-bottom: 28px; margin-bottom: 36px; }
+.eyebrow { font: 600 12px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: 40px; line-height: 1.1; margin: 12px 0 12px; letter-spacing: -.02em; }
+h2 { font-size: 24px; margin: 56px 0 8px; letter-spacing: -.01em; }
+h2 .num { font: 600 13px var(--mono); color: var(--muted); margin-right: 10px; vertical-align: 3px; }
+h3 { font-size: 17px; margin: 24px 0 6px; }
+p.lede { font-size: 19px; color: var(--muted); max-width: 720px; margin: 0; }
+.meta { margin-top: 18px; font: 13px var(--mono); color: var(--muted); display: flex; gap: 22px; flex-wrap: wrap; }
+code, pre { font-family: var(--mono); font-size: 13.5px; }
+code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; line-height: 1.5; margin: 10px 0; }
+pre code { background: none; padding: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 22px; margin: 16px 0; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+@media (max-width: 760px) { .grid2, .grid3 { grid-template-columns: 1fr; } h1 { font-size: 30px; } }
+.stat { font: 600 30px/1.1 var(--sans); letter-spacing: -.02em; }
+.stat-label { color: var(--muted); font-size: 14px; margin-top: 4px; }
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; }
+.tag { display: inline-block; font: 600 11.5px/1 var(--mono); padding: 4px 7px; border-radius: 5px; white-space: nowrap; }
+.tag.ok { color: var(--ok); background: var(--ok-bg); }
+.tag.bad { color: var(--bad); background: var(--bad-bg); }
+.tag.warn { color: var(--warn); background: var(--warn-bg); }
+.tag.info { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.muted { color: var(--muted); }
+.small { font-size: 13.5px; }
+svg text { font-family: var(--sans); }
+svg .mono { font-family: var(--mono); }
+
+/* simulator */
+.sim { display: grid; grid-template-columns: 300px 1fr; gap: 20px; }
+@media (max-width: 760px) { .sim { grid-template-columns: 1fr; } }
+.ctl { display: flex; flex-direction: column; gap: 16px; }
+.ctl label { font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+.ctl .row { flex-direction: row; align-items: center; justify-content: space-between; }
+.ctl input[type=range] { width: 100%; accent-color: var(--accent); }
+.ctl select, .ctl input[type=number] { font: 14px var(--sans); padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.ctl input[type=number] { width: 80px; }
+.toggle { position: relative; width: 42px; height: 24px; flex: none; }
+.toggle input { opacity: 0; width: 0; height: 0; }
+.toggle span { position: absolute; inset: 0; background: var(--line); border-radius: 12px; cursor: pointer; transition: .15s; }
+.toggle span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: .15s; }
+.toggle input:checked + span { background: var(--accent); }
+.toggle input:checked + span::after { transform: translateX(18px); }
+.capval { font: 600 14px var(--mono); }
+.verdict { border-radius: 10px; padding: 14px 16px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+.verdict.ok { background: var(--ok-bg); color: var(--ok); }
+.verdict.bad { background: var(--bad-bg); color: var(--bad); }
+.verdict .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; flex: none; }
+.out { font: 13px/1.5 var(--mono); background: var(--code-bg); border-radius: 8px; padding: 12px 14px; margin-top: 10px; min-height: 44px; white-space: pre-wrap; word-break: break-word; }
+.flow .node rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; transition: .2s; }
+.flow .node text { fill: var(--muted); font-size: 12.5px; transition: .2s; }
+.flow .node.on rect { stroke: var(--accent); stroke-width: 2.5; }
+.flow .node.on text { fill: var(--ink); font-weight: 600; }
+.flow .node.pass rect { stroke: var(--ok); fill: var(--ok-bg); stroke-width: 2.5; }
+.flow .node.pass text { fill: var(--ok); font-weight: 600; }
+.flow .node.stop rect { stroke: var(--bad); fill: var(--bad-bg); stroke-width: 2.5; }
+.flow .node.stop text { fill: var(--bad); font-weight: 600; }
+.flow .edge { stroke: var(--line); stroke-width: 1.5; fill: none; transition: .2s; }
+.flow .edge.on { stroke: var(--accent); stroke-width: 2.5; }
+.flow .elabel { fill: var(--muted); font-size: 11px; font-family: var(--mono); }
+.layers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+@media (max-width: 760px) { .layers { grid-template-columns: 1fr; } }
+.layer { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+.layer b { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+
+/* timeline */
+.tl-wrap { overflow-x: auto; }
+.tl .stage rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; transition: .2s; }
+.tl .stage text { fill: var(--muted); font-size: 12px; }
+.tl .stage.done rect { fill: var(--ok-bg); stroke: var(--ok); }
+.tl .stage.done text { fill: var(--ok); }
+.tl .stage.cur rect { stroke: var(--accent); stroke-width: 2.5; }
+.tl .stage.cur text { fill: var(--ink); font-weight: 600; }
+.tl .stage.halted rect { fill: var(--bad-bg); stroke: var(--bad); stroke-width: 2.5; }
+.tl .stage.halted text { fill: var(--bad); font-weight: 600; }
+.tl .stage.skip rect { stroke-dasharray: 4 4; opacity: .5; }
+.tl .stage.hook rect { stroke-width: 2.5; }
+.btn { font: 600 14px var(--sans); padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn:disabled { opacity: .5; cursor: default; }
+.term { font: 12.5px/1.55 var(--mono); background: #121211; color: #d9d7d0; border-radius: 8px; padding: 14px 16px; min-height: 150px; margin-top: 14px; white-space: pre-wrap; }
+.term .r { color: #ff7a6e; } .term .g { color: #6fd39a; } .term .y { color: #f0c060; } .term .d { color: #85837d; }
+
+ol.steps { padding-left: 20px; } ol.steps li { margin: 4px 0; }
+.callout { border-left: 3px solid var(--warn); background: var(--warn-bg); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; font-size: 15px; }
+.callout.ok { border-color: var(--ok); background: var(--ok-bg); }
+footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow">Project report &middot; Fedora 43 &middot; dnf5 5.2.18</div>
+  <h1>dnf-battery-guard</h1>
+  <p class="lede">A battery check that stops package transactions from starting when the laptop is unplugged and low, so a power loss can't cut an RPM transaction in half.</p>
+  <div class="meta"><span>Location: ~/dnf-battery-guard/</span><span>Status: installed, dnf path verified</span><span>Dec 2026</span></div>
+</header>
+
+<section>
+  <h2><span class="num">01</span>Why this exists</h2>
+  <p>An earlier VLC problem came from <b>old dnf package versions left on the system while unused</b>. The cause was upgrades cut off partway through installation. An RPM transaction that stops halfway leaves both versions registered and breaks things later.</p>
+  <p>Ctrl-C can't be prevented, but power loss can be made unlikely. The goal: <b>check battery state before any package transaction is allowed to start</b>, and make the check fast enough to be unnoticeable.</p>
+  <div class="grid3">
+    <div class="panel"><div class="stat">~1.5 ms</div><div class="stat-label">per check, including starting the process (1000 runs = 1.55 s)</div></div>
+    <div class="panel"><div class="stat">0</div><div class="stat-label">extra programs started inside the check: shell built-ins reading sysfs only</div></div>
+    <div class="panel"><div class="stat">3</div><div class="stat-label">update paths guarded: dnf, GNOME Software, the offline-update reboot</div></div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="num">02</span>Architecture</h2>
+  <p>One check script, called from three places. Each place is a different route by which packages can reach the system.</p>
+  <div class="panel">
+    <svg viewBox="0 0 920 400" width="100%" role="img" aria-label="Three update paths feeding into one guard script that reads sysfs">
+      <defs>
+        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+      </defs>
+      <!-- sources -->
+      <g font-size="13">
+        <rect x="10" y="20" width="190" height="64" rx="10" fill="var(--panel)" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="105" y="47" text-anchor="middle" font-weight="600" fill="var(--ink)">sudo dnf upgrade</text>
+        <text x="105" y="67" text-anchor="middle" fill="var(--muted)" font-size="12">terminal, libdnf5</text>
+
+        <rect x="10" y="150" width="190" height="64" rx="10" fill="var(--panel)" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="105" y="177" text-anchor="middle" font-weight="600" fill="var(--ink)">GNOME Software</text>
+        <text x="105" y="197" text-anchor="middle" fill="var(--muted)" font-size="12">PackageKit, libdnf (dnf4)</text>
+
+        <rect x="10" y="280" width="190" height="64" rx="10" fill="var(--panel)" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="105" y="307" text-anchor="middle" font-weight="600" fill="var(--ink)">"Restart &amp; Update"</text>
+        <text x="105" y="327" text-anchor="middle" fill="var(--muted)" font-size="12">offline update at boot</text>
+      </g>
+      <!-- hooks -->
+      <g font-size="12">
+        <rect x="260" y="20" width="250" height="64" rx="10" fill="color-mix(in srgb, var(--accent) 10%, var(--panel))" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="385" y="45" text-anchor="middle" font-weight="600" fill="var(--ink)">libdnf5 actions plugin</text>
+        <text x="385" y="65" text-anchor="middle" class="mono" fill="var(--muted)" font-size="11">pre_transaction, raise_error=1</text>
+
+        <rect x="260" y="150" width="250" height="64" rx="10" fill="color-mix(in srgb, var(--accent) 10%, var(--panel))" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="385" y="175" text-anchor="middle" font-weight="600" fill="var(--ink)">polkit rule</text>
+        <text x="385" y="195" text-anchor="middle" class="mono" fill="var(--muted)" font-size="11">10-dnf-battery-guard.rules</text>
+
+        <rect x="260" y="280" width="250" height="64" rx="10" fill="color-mix(in srgb, var(--accent) 10%, var(--panel))" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="385" y="305" text-anchor="middle" font-weight="600" fill="var(--ink)">systemd ExecStartPre</text>
+        <text x="385" y="325" text-anchor="middle" class="mono" fill="var(--muted)" font-size="11">packagekit-offline-update</text>
+      </g>
+      <g stroke="var(--muted)" stroke-width="1.5" fill="none" marker-end="url(#ar)">
+        <path d="M200,52 H256"/><path d="M200,182 H256"/><path d="M200,312 H256"/>
+        <path d="M510,52 C570,52 570,182 606,182"/>
+        <path d="M510,182 H606"/>
+        <path d="M510,312 C570,312 570,182 606,182"/>
+        <path d="M800,182 H836"/>
+      </g>
+      <!-- guard -->
+      <rect x="610" y="140" width="190" height="84" rx="12" fill="var(--ink)"/>
+      <text x="705" y="172" text-anchor="middle" font-weight="700" font-size="14" fill="var(--bg)">dnf-battery-guard</text>
+      <text x="705" y="192" text-anchor="middle" class="mono" font-size="11" fill="var(--bg)" opacity=".7">/usr/local/sbin</text>
+      <text x="705" y="210" text-anchor="middle" class="mono" font-size="11" fill="var(--bg)" opacity=".7">POSIX sh, ~1.5 ms</text>
+      <!-- sysfs -->
+      <g>
+        <rect x="840" y="120" width="72" height="124" rx="8" fill="var(--panel)" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="876" y="142" text-anchor="middle" font-size="11" font-weight="600" fill="var(--ink)">sysfs</text>
+        <text x="876" y="166" text-anchor="middle" class="mono" font-size="10" fill="var(--muted)">type</text>
+        <text x="876" y="184" text-anchor="middle" class="mono" font-size="10" fill="var(--muted)">online</text>
+        <text x="876" y="202" text-anchor="middle" class="mono" font-size="10" fill="var(--muted)">capacity</text>
+        <text x="876" y="220" text-anchor="middle" class="mono" font-size="10" fill="var(--muted)">status</text>
+      </g>
+      <!-- outcomes -->
+      <g font-size="11.5" fill="var(--muted)">
+        <text x="260" y="104">blocked: prints <tspan class="mono">stop=…</tspan>, dnf aborts before RPM</text>
+        <text x="260" y="234">blocked: <tspan class="mono">polkit.Result.NO</tspan>, request denied</text>
+        <text x="260" y="364">blocked: removes <tspan class="mono">/system-update</tspan>, exit 1, reboot</text>
+      </g>
+      <text x="610" y="270" font-size="11.5" fill="var(--muted)">/sys/class/power_supply/*</text>
+    </svg>
+  </div>
+  <div class="callout">The first design covered only the terminal. A review showed that this machine's PackageKit uses <code>libpk_backend_dnf.so</code>, built on the old <code>libdnf</code>, which never loads libdnf5 plugins. GNOME Software would have bypassed the guard entirely. Layers 2 and 3 close that gap.</div>
+</section>
+
+<section>
+  <h2><span class="num">03</span>The decision, live</h2>
+  <p>Set a battery state and watch the check reach its decision. This simulator applies the same rules, in the same order, as <code>/usr/local/sbin/dnf-battery-guard</code>.</p>
+  <div class="panel">
+    <div class="sim">
+      <div class="ctl">
+        <label class="row">Machine has a battery <span class="toggle"><input type="checkbox" id="hasBat" checked><span></span></span></label>
+        <label class="row">Charger online (Mains / USB) <span class="toggle"><input type="checkbox" id="ac"><span></span></span></label>
+        <label>Battery status
+          <select id="status">
+            <option>Discharging</option><option>Charging</option><option>Full</option><option>Not charging</option><option>Unknown</option>
+          </select>
+        </label>
+        <label>Capacity <span class="capval" id="capv">35%</span>
+          <input type="range" id="cap" min="0" max="100" value="35">
+        </label>
+        <label class="row">MIN_CAPACITY <input type="number" id="min" min="0" max="101" value="50"></label>
+        <div id="verdict" class="verdict"></div>
+      </div>
+      <div>
+        <svg class="flow" viewBox="0 0 560 330" width="100%" aria-label="Decision flow">
+          <g class="node" id="n1"><rect x="180" y="6" width="200" height="40" rx="8"/><text x="280" y="31" text-anchor="middle">Any system battery?</text></g>
+          <g class="node" id="n2"><rect x="180" y="86" width="200" height="40" rx="8"/><text x="280" y="111" text-anchor="middle">Charger online?</text></g>
+          <g class="node" id="n3"><rect x="180" y="166" width="200" height="40" rx="8"/><text x="280" y="191" text-anchor="middle">Charging or Full?</text></g>
+          <g class="node" id="n4"><rect x="180" y="246" width="200" height="40" rx="8"/><text x="280" y="271" text-anchor="middle" id="n4t">capacity ≥ 50?</text></g>
+          <g class="node" id="pass"><rect x="430" y="126" width="120" height="44" rx="22"/><text x="490" y="153" text-anchor="middle">ALLOW</text></g>
+          <g class="node" id="stop"><rect x="10" y="246" width="120" height="44" rx="22"/><text x="70" y="273" text-anchor="middle">STOP</text></g>
+          <path class="edge" id="e12" d="M280,46 V86"/><text class="elabel" x="288" y="70">yes</text>
+          <path class="edge" id="e23" d="M280,126 V166"/><text class="elabel" x="288" y="150">no</text>
+          <path class="edge" id="e34" d="M280,206 V246"/><text class="elabel" x="288" y="230">no</text>
+          <path class="edge" id="e1p" d="M380,26 C470,26 490,60 490,126"/><text class="elabel" x="440" y="20">no</text>
+          <path class="edge" id="e2p" d="M380,106 C430,106 440,120 450,128"/><text class="elabel" x="400" y="98">yes</text>
+          <path class="edge" id="e3p" d="M380,186 C420,186 440,175 452,168"/><text class="elabel" x="398" y="200">yes</text>
+          <path class="edge" id="e4p" d="M380,266 C460,266 490,230 490,170"/><text class="elabel" x="440" y="282">yes</text>
+          <path class="edge" id="e4s" d="M180,266 H130"/><text class="elabel" x="146" y="258">no</text>
+        </svg>
+        <div class="out" id="stdout"></div>
+        <div class="layers">
+          <div class="layer"><b>dnf (terminal)</b><span id="L1"></span></div>
+          <div class="layer"><b>GNOME Software</b><span id="L2"></span></div>
+          <div class="layer"><b>Offline reboot</b><span id="L3"></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="num">04</span>Where the check fires in a transaction</h2>
+  <p>The hook runs at <code>pre_transaction</code>: after the download, before RPM changes anything. Read-only commands (<code>search</code>, <code>info</code>, <code>--downloadonly</code>) never reach this point and pay no cost. Press play to run <code>sudo dnf upgrade</code> against the battery state set above.</p>
+  <div class="panel">
+    <div class="tl-wrap">
+      <svg class="tl" viewBox="0 0 900 150" width="100%" style="min-width:640px" aria-label="Transaction timeline">
+        <g id="stages"></g>
+        <circle id="playhead" cx="0" cy="20" r="7" fill="var(--accent)" opacity="0"/>
+      </svg>
+    </div>
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap">
+      <button class="btn" id="play">Play transaction</button>
+      <button class="btn ghost" id="reset">Reset</button>
+      <span class="muted small" id="tlnote">Uses the battery state from section 03.</span>
+    </div>
+    <div class="term" id="term"></div>
+  </div>
+  <p class="small muted">Real dnf5 prints <code>Running transaction</code> before it runs <code>pre_transaction</code> hooks, so the stop appears just after that header. This was confirmed in the live test: RPM had not started, and nothing was installed or recorded in history.</p>
+</section>
+
+<section>
+  <h2><span class="num">05</span>How each layer is wired</h2>
+  <h3>1 &middot; dnf in a terminal: libdnf5 actions plugin</h3>
+  <pre><code># /etc/dnf/libdnf5-plugins/actions.d/battery-guard.actions
+pre_transaction:::enabled=host-only raise_error=1:/usr/local/sbin/dnf-battery-guard --color</code></pre>
+  <p>The script prints <code>stop=&lt;message&gt;</code>, which the plugin turns into a clean abort. With <code>--color</code> (terminal only) the message is bold red; polkit and the boot hook get plain text. <code>raise_error=1</code> means a crashed or missing script also stops the transaction (fail closed). <code>enabled=host-only</code> skips <code>--installroot</code> work such as mock and image builds, which doesn't touch the running system.</p>
+
+  <h3>2 &middot; GNOME Software: polkit rule</h3>
+  <pre><code>// /etc/polkit-1/rules.d/10-dnf-battery-guard.rules  (excerpt)
+out = polkit.spawn(["/usr/local/sbin/dnf-battery-guard"]);
+if (out.indexOf("stop=") == 0) return polkit.Result.NO;
+return polkit.Result.NOT_HANDLED;</code></pre>
+  <p>Covers <code>package-install</code>, <code>-untrusted</code>, <code>reinstall</code>, <code>downgrade</code>, <code>remove</code>, <code>system-update</code>, <code>upgrade-system</code>, <code>repair-system</code>, and <code>trigger-offline-update</code> / <code>-upgrade</code>. The <code>10-</code> prefix sorts it before Fedora's <code>org.freedesktop.packagekit.rules</code>, which otherwise lets wheel users through without a password.</p>
+
+  <h3>3 &middot; "Restart &amp; Update" boot: systemd drop-in</h3>
+  <svg viewBox="0 0 900 120" width="100%" aria-label="Offline update postpone sequence">
+    <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+    <g font-size="12" text-anchor="middle">
+      <rect x="5" y="30" width="150" height="56" rx="8" fill="var(--panel)" stroke="var(--line)" stroke-width="1.5"/><text x="80" y="54" fill="var(--ink)" font-weight="600">Boot into</text><text x="80" y="72" fill="var(--muted)" class="mono" font-size="10.5">system-update.target</text>
+      <rect x="185" y="30" width="150" height="56" rx="8" fill="color-mix(in srgb, var(--accent) 10%, var(--panel))" stroke="var(--accent)" stroke-width="1.5"/><text x="260" y="54" fill="var(--ink)" font-weight="600">ExecStartPre</text><text x="260" y="72" fill="var(--muted)" class="mono" font-size="10.5">guard-offline</text>
+      <rect x="365" y="30" width="160" height="56" rx="8" fill="var(--bad-bg)" stroke="var(--bad)" stroke-width="1.5"/><text x="445" y="54" fill="var(--bad)" font-weight="600">rm /system-update</text><text x="445" y="72" fill="var(--bad)" font-size="11">boot message, 5 s, exit 1</text>
+      <rect x="555" y="30" width="160" height="56" rx="8" fill="var(--panel)" stroke="var(--line)" stroke-width="1.5"/><text x="635" y="54" fill="var(--ink)" font-weight="600">FailureAction=</text><text x="635" y="72" fill="var(--muted)" class="mono" font-size="10.5">reboot</text>
+      <rect x="745" y="30" width="150" height="56" rx="8" fill="var(--ok-bg)" stroke="var(--ok)" stroke-width="1.5"/><text x="820" y="54" fill="var(--ok)" font-weight="600">Normal boot</text><text x="820" y="72" fill="var(--ok)" font-size="11">update kept on disk</text>
+    </g>
+    <g stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar2)"><path d="M155,58 H181"/><path d="M335,58 H361"/><path d="M525,58 H551"/><path d="M715,58 H741"/></g>
+    <text x="260" y="108" text-anchor="middle" font-size="11" fill="var(--muted)">battery OK: exit 0, pk-offline-update runs as usual</text>
+  </svg>
+  <p class="small muted">This covers clicking "Restart &amp; Update" while plugged in, then unplugging before the reboot.</p>
+</section>
+
+<section>
+  <h2><span class="num">06</span>Review: risks and how they were handled</h2>
+  <div class="panel" style="padding:6px 14px">
+  <table>
+    <tr><th>Issue</th><th>Effect</th><th>Status</th></tr>
+    <tr><td>GNOME Software uses libdnf (dnf4)</td><td>Would bypass the dnf plugin entirely</td><td><span class="tag ok">Fixed</span> layers 2 + 3</td></tr>
+    <tr><td>Check runs once, at the start</td><td>A long upgrade on a weak battery can still run out partway</td><td><span class="tag warn">Accepted</span> 50% margin</td></tr>
+    <tr><td>User aborts (Ctrl-C, closing the terminal)</td><td>The original VLC cause; a battery check can't prevent it</td><td><span class="tag warn">Out of scope</span> recovery: <code>dnf remove --duplicates</code></td></tr>
+    <tr><td><code>raise_error=1</code> with a missing script</td><td>Every dnf transaction fails (safe, noisy)</td><td><span class="tag info">By design</span> <code>install.sh -u</code> removes everything together</td></tr>
+    <tr><td><code>libdnf5-plugin-actions</code> removed</td><td>The dnf check silently disappears</td><td><span class="tag warn">Known</span></td></tr>
+    <tr><td>mock / image builds via <code>--installroot</code></td><td>Would be blocked by the laptop's battery</td><td><span class="tag ok">Fixed</span> <code>enabled=host-only</code></td></tr>
+    <tr><td>SELinux: polkitd runs confined (<code>policykit_t</code>)</td><td>Could fail open (no <code>/sys</code> read) or fail closed (no exec)</td><td><span class="tag ok">Verified</span> policy allows the full chain</td></tr>
+    <tr><td>Unreadable or empty battery files</td><td>Capacity falls back to 100: the check passes</td><td><span class="tag warn">Known</span> fails open</td></tr>
+    <tr><td>Charge limit (e.g. stop at 80%)</td><td>Reports <code>Not charging</code> while plugged in</td><td><span class="tag ok">Handled</span> charger checked first</td></tr>
+    <tr><td>USB-C chargers, mouse / headset batteries</td><td>Wrong source type or wrong battery</td><td><span class="tag ok">Handled</span> <code>USB</code> included, <code>scope=Device</code> skipped</td></tr>
+    <tr><td><code>rpm -i</code> run directly</td><td>Not guarded</td><td><span class="tag warn">Known</span></td></tr>
+    <tr><td>PackageKit-command-not-found</td><td>"Install package?" offer is denied on low battery</td><td><span class="tag info">Expected</span></td></tr>
+  </table>
+  </div>
+  <h3>SELinux evidence (live policy)</h3>
+  <pre><code>allow policykit_t base_ro_file_type:file { execute execute_no_trans map };   # bin_t, shell_exec_t
+allow domain sysfs_t:file { getattr ioctl lock open read };
+allow domain sysfs_t:dir  { getattr ioctl lock open read search };
+allow domain sysfs_t:lnk_file { getattr read };                            # /sys/class/power_supply/* symlinks
+allow domain base_file_type:lnk_file { getattr read };                     # /bin/sh -&gt; bash</code></pre>
+</section>
+
+<section>
+  <h2><span class="num">07</span>Test results</h2>
+  <div class="panel" style="padding:6px 14px">
+  <table>
+    <tr><th>Test</th><th>Expected</th><th>Result</th></tr>
+    <tr><td>Script, real hardware (charger on, 100%, Full)</td><td>allow</td><td><span class="tag ok">Pass</span></td></tr>
+    <tr><td>Fake sysfs: 20%, Discharging</td><td>stop</td><td><span class="tag ok">Pass</span></td></tr>
+    <tr><td>Fake sysfs: 49%, Not charging, unplugged</td><td>stop</td><td><span class="tag ok">Pass</span></td></tr>
+    <tr><td>Fake sysfs: 80%, Discharging</td><td>allow</td><td><span class="tag ok">Pass</span></td></tr>
+    <tr><td>Fake sysfs: 20%, Charging, plugged in</td><td>allow</td><td><span class="tag ok">Pass</span></td></tr>
+    <tr><td>polkit rule (fake polkit in node): stop / ok / other action</td><td>NO / not handled / not handled</td><td><span class="tag ok">Pass</span></td></tr>
+    <tr><td>Boot step: low / plugged in / real</td><td>exit 1 + remove trigger / 0 / 0</td><td><span class="tag ok">Pass</span></td></tr>
+    <tr><td>End to end: <code>sudo dnf reinstall setools-console</code>, 78%, unplugged, MIN=101</td><td>stopped before RPM</td><td><span class="tag ok">Pass</span> no history entry, install time unchanged</td></tr>
+    <tr><td>End to end: <code>pkcheck</code> for GNOME Software path</td><td>not authorized, no AVCs</td><td><span class="tag warn">Pending</span></td></tr>
+    <tr><td>Real "Restart &amp; Update" reboot on low battery</td><td>postpone, normal boot</td><td><span class="tag warn">Pending</span></td></tr>
+  </table>
+  </div>
+  <pre><code>Running transaction
+File "/etc/dnf/libdnf5-plugins/actions.d/battery-guard.actions" on line 4: Action calls for stop:
+Battery at 78% and Discharging (need AC power or &gt;= 101%). Plug in and retry; nothing was installed.</code></pre>
+  <p class="small muted">Output from the live test, before the message was shortened. It now reads <code>ERR: LOW BATTERY 78% - plug in or charge to 50%</code>, in red.</p>
+</section>
+
+<section>
+  <h2><span class="num">08</span>Files and commands</h2>
+  <div class="panel" style="padding:6px 14px">
+  <table>
+    <tr><th>Source (~/dnf-battery-guard/)</th><th>Installed to</th></tr>
+    <tr><td><code>dnf-battery-guard</code></td><td><code>/usr/local/sbin/dnf-battery-guard</code></td></tr>
+    <tr><td><code>dnf-battery-guard-offline</code></td><td><code>/usr/local/sbin/dnf-battery-guard-offline</code></td></tr>
+    <tr><td><code>battery-guard.actions</code></td><td><code>/etc/dnf/libdnf5-plugins/actions.d/</code></td></tr>
+    <tr><td><code>10-dnf-battery-guard.rules</code></td><td><code>/etc/polkit-1/rules.d/</code></td></tr>
+    <tr><td><code>packagekit-offline-battery-guard.conf</code></td><td><code>/etc/systemd/system/packagekit-offline-update.service.d/battery-guard.conf</code></td></tr>
+    <tr><td><code>install.sh</code></td><td>installer; <code>-u</code> uninstalls</td></tr>
+  </table>
+  </div>
+  <pre><code>sudo ~/dnf-battery-guard/install.sh        # install
+sudo ~/dnf-battery-guard/install.sh -u     # uninstall
+sudo dnf --disableplugin=actions upgrade   # skip the check once (terminal only)
+sudo sed -i 's/^MIN_CAPACITY=.*/MIN_CAPACITY=50   # percent required when running on battery/' /usr/local/sbin/dnf-battery-guard</code></pre>
+</section>
+
+<section>
+  <h2><span class="num">09</span>Open items</h2>
+  <ol class="steps">
+    <li><b>Reset the threshold.</b> The installed script was left at the test value <code>MIN_CAPACITY=101</code>, which blocks every install on battery until reset to 50.</li>
+    <li><b>Verify the GNOME Software path.</b> Unplugged, with MIN=101: run <code>pkcheck --action-id org.freedesktop.packagekit.package-install --process $$</code> (should be denied), then <code>sudo ausearch -m avc -ts recent | grep polkit</code> (should print nothing).</li>
+    <li><b>Watch the first real "Restart &amp; Update" on low battery.</b> Confirm it reboots normally, and that GNOME Software offers the update again.</li>
+    <li><b>Optional:</b> make unreadable battery files block instead of pass. <code>sudo dnf remove setools-console</code> if it's no longer needed.</li>
+  </ol>
+</section>
+
+<footer>dnf-battery-guard &middot; Fedora 43 &middot; libdnf5-plugin-actions 5.2.18 &middot; PackageKit 1.3.6 &middot; polkit 126</footer>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var hasBat = $("hasBat"), ac = $("ac"), statusSel = $("status"), cap = $("cap"), minIn = $("min");
+
+  // Same rules, same order as /usr/local/sbin/dnf-battery-guard
+  function decide() {
+    var s = { hasBat: hasBat.checked, ac: ac.checked, status: statusSel.value,
+              cap: +cap.value, min: Math.max(0, Math.min(101, +minIn.value || 0)) };
+    var path = ["n1"], edges = [], allow, why;
+    if (!s.hasBat) { edges.push("e1p"); allow = true; why = "no system battery (desktop or VM)"; }
+    else {
+      edges.push("e12"); path.push("n2");
+      if (s.ac) { edges.push("e2p"); allow = true; why = "charger online"; }
+      else {
+        edges.push("e23"); path.push("n3");
+        if (s.status === "Charging" || s.status === "Full") { edges.push("e3p"); allow = true; why = "status " + s.status; }
+        else {
+          edges.push("e34"); path.push("n4");
+          if (s.cap >= s.min) { edges.push("e4p"); allow = true; why = s.cap + "% ≥ " + s.min + "%"; }
+          else { edges.push("e4s"); allow = false; why = s.cap + "% < " + s.min + "% on battery"; }
+        }
+      }
+    }
+    s.allow = allow; s.why = why; s.path = path; s.edges = edges;
+    s.msg = "ERR: LOW BATTERY " + s.cap + "% - plug in or charge to " + s.min + "%";
+    return s;
+  }
+
+  function render() {
+    $("capv").textContent = cap.value + "%";
+    var s = decide();
+    $("n4t").textContent = "capacity ≥ " + s.min + "?";
+    ["n1", "n2", "n3", "n4", "pass", "stop"].forEach(function (id) { $(id).setAttribute("class", "node"); });
+    document.querySelectorAll(".flow .edge").forEach(function (e) { e.setAttribute("class", "edge"); });
+    s.path.forEach(function (id) { $(id).setAttribute("class", "node on"); });
+    s.edges.forEach(function (id) { $(id).setAttribute("class", "edge on"); });
+    $(s.allow ? "pass" : "stop").setAttribute("class", "node " + (s.allow ? "pass" : "stop"));
+    var v = $("verdict");
+    v.className = "verdict " + (s.allow ? "ok" : "bad");
+    v.innerHTML = '<span class="dot"></span>' + (s.allow ? "Allowed: " : "Blocked: ") + s.why;
+    $("stdout").textContent = s.allow ? "$ dnf-battery-guard\n(no output, exit 0)" : "$ dnf-battery-guard\nstop=" + s.msg;
+    $("L1").innerHTML = s.allow ? '<span class="tag ok">runs</span> transaction proceeds' : '<span class="tag bad">stopped</span> "Action calls for stop", before RPM';
+    $("L2").innerHTML = s.allow ? '<span class="tag ok">not handled</span> normal PackageKit rules apply' : '<span class="tag bad">Result.NO</span> install / update request denied';
+    $("L3").innerHTML = s.allow ? '<span class="tag ok">exit 0</span> pk-offline-update installs' : '<span class="tag bad">exit 1</span> trigger removed, reboot to normal session';
+    tlReset();
+  }
+  [hasBat, ac, statusSel, cap, minIn].forEach(function (el) { el.addEventListener("input", render); el.addEventListener("change", render); });
+
+  // Timeline
+  var stages = [
+    { t: "Resolve", s: "dependencies" },
+    { t: "Download", s: "packages" },
+    { t: "Running", s: "transaction" },
+    { t: "pre_transaction", s: "guard ~1.5 ms", hook: true },
+    { t: "Verify", s: "+ prepare" },
+    { t: "RPM install", s: "changes disk" },
+    { t: "post_", s: "transaction" }
+  ];
+  var W = 900, sw = 112, gap = (W - 20 - stages.length * sw) / (stages.length - 1), y = 40;
+  var g = $("stages"), ns = "http://www.w3.org/2000/svg";
+  stages.forEach(function (st, i) {
+    var x = 10 + i * (sw + gap);
+    st.cx = x + sw / 2;
+    var grp = document.createElementNS(ns, "g");
+    grp.setAttribute("class", "stage" + (st.hook ? " hook" : ""));
+    var r = document.createElementNS(ns, "rect");
+    r.setAttribute("x", x); r.setAttribute("y", y); r.setAttribute("width", sw); r.setAttribute("height", 56); r.setAttribute("rx", 8);
+    if (st.hook) r.setAttribute("style", "stroke: var(--accent)");
+    var t1 = document.createElementNS(ns, "text");
+    t1.setAttribute("x", st.cx); t1.setAttribute("y", y + 24); t1.setAttribute("text-anchor", "middle");
+    t1.setAttribute("font-weight", "600"); t1.textContent = st.t;
+    if (st.hook) t1.setAttribute("class", "mono");
+    var t2 = document.createElementNS(ns, "text");
+    t2.setAttribute("x", st.cx); t2.setAttribute("y", y + 42); t2.setAttribute("text-anchor", "middle"); t2.textContent = st.s;
+    grp.appendChild(r); grp.appendChild(t1); grp.appendChild(t2); g.appendChild(grp);
+    st.el = grp; st.base = grp.getAttribute("class");
+    if (i < stages.length - 1) {
+      var ln = document.createElementNS(ns, "line");
+      ln.setAttribute("x1", x + sw); ln.setAttribute("x2", x + sw + gap); ln.setAttribute("y1", y + 28); ln.setAttribute("y2", y + 28);
+      ln.setAttribute("stroke", "var(--line)"); ln.setAttribute("stroke-width", "1.5");
+      g.appendChild(ln);
+    }
+  });
+  var rpmLabel = document.createElementNS(ns, "text");
+  var rx = stages[5].cx;
+  rpmLabel.setAttribute("x", rx); rpmLabel.setAttribute("y", 125); rpmLabel.setAttribute("text-anchor", "middle");
+  rpmLabel.setAttribute("font-size", "11"); rpmLabel.setAttribute("fill", "var(--muted)");
+  rpmLabel.textContent = "power loss here = half-done upgrade";
+  g.appendChild(rpmLabel);
+  var hx = stages[3].cx;
+  var hookLabel = document.createElementNS(ns, "text");
+  hookLabel.setAttribute("x", hx); hookLabel.setAttribute("y", 125); hookLabel.setAttribute("text-anchor", "middle");
+  hookLabel.setAttribute("font-size", "11"); hookLabel.setAttribute("fill", "var(--accent)");
+  hookLabel.textContent = "the guard runs here";
+  g.appendChild(hookLabel);
+
+  var timer = null, term = $("term"), head = $("playhead");
+  function line(cls, txt) { var sp = document.createElement("span"); if (cls) sp.className = cls; sp.textContent = txt + "\n"; term.appendChild(sp); }
+  function tlReset() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    stages.forEach(function (st) { st.el.setAttribute("class", st.base); });
+    head.setAttribute("opacity", "0");
+    term.innerHTML = "";
+    line("d", "$ sudo dnf upgrade");
+    $("play").disabled = false;
+  }
+  function play() {
+    tlReset();
+    $("play").disabled = true;
+    var s = decide(), i = 0;
+    var logs = [
+      ["", "Updating and loading repositories:\nRepositories loaded."],
+      ["", "[1/1] Total                         100% |  48.0 KiB"],
+      ["", "Running transaction"],
+      null,
+      ["", "[1/3] Verify package files          100%\n[2/3] Prepare transaction           100%"],
+      ["", "[3/3] Upgrading …                   100%"],
+      ["g", "Complete!"]
+    ];
+    function step() {
+      var st = stages[i];
+      head.setAttribute("opacity", "1"); head.setAttribute("cx", st.cx); head.setAttribute("cy", 32);
+      st.el.setAttribute("class", st.base + " cur");
+      if (st.hook) {
+        line("y", "  [actions] /usr/local/sbin/dnf-battery-guard  (" + (s.allow ? "no output, exit 0" : "stop=…") + ")");
+        if (!s.allow) {
+          st.el.setAttribute("class", st.base + " halted");
+          for (var k = i + 1; k < stages.length; k++) stages[k].el.setAttribute("class", stages[k].base + " skip");
+          line("r", 'File "/etc/dnf/libdnf5-plugins/actions.d/battery-guard.actions" on line 4: Action calls for stop: ' + s.msg);
+          line("d", "RPM never started. System unchanged.");
+          head.setAttribute("fill", "var(--bad)");
+          $("play").disabled = false;
+          return;
+        }
+      } else if (logs[i]) { line(logs[i][0], logs[i][1]); }
+      timer = setTimeout(function () {
+        st.el.setAttribute("class", st.base + " done");
+        i++;
+        if (i < stages.length) step();
+        else { head.setAttribute("opacity", "0"); $("play").disabled = false; }
+      }, st.hook ? 900 : 650);
+    }
+    head.setAttribute("fill", "var(--accent)");
+    step();
+  }
+  $("play").addEventListener("click", play);
+  $("reset").addEventListener("click", tlReset);
+  render();
+})();
+</script>
+</body>
+</html>
